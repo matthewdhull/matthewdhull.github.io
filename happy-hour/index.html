@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Happy Hour</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,700;1,400&display=swap"
+    rel="stylesheet">
+  <style>
+    /* Palette straight from happy_hour/render.py */
+    :root {
+      --pink: #ff2e88;
+      --cyan: #00e5ff;
+      --lime: #39ff14;
+      --red: #ff4040;
+      --amber: #ffb000;
+      --violet: #b967ff;
+      --sun: #ffe14d;
+      --dim: #6a6a88;
+      --faint: #34344a;
+      --sel: #2a1f3d;
+      --bg: #0d0d14;
+      --fg: #e8e8f0;
+      --cell: 1.25em;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+    }
+
+    body {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 14px;
+      line-height: var(--cell);
+      padding: 16px;
+      min-height: 100vh;
+    }
+
+    .term {
+      max-width: 1280px;
+      margin: 0 auto;
+    }
+
+    b,
+    .b {
+      font-weight: 700;
+    }
+
+    .dim {
+      color: var(--dim);
+    }
+
+    .faint {
+      color: var(--faint);
+    }
+
+    .lime {
+      color: var(--lime);
+    }
+
+    .amber {
+      color: var(--amber);
+    }
+
+    .pink {
+      color: var(--pink);
+    }
+
+    .red {
+      color: var(--red);
+    }
+
+    .cyan {
+      color: var(--cyan);
+    }
+
+    .violet {
+      color: var(--violet);
+    }
+
+    .white {
+      color: #fff;
+    }
+
+    .it {
+      font-style: italic;
+    }
+
+    /* boxes drawn like Rich panels: border + a title sitting on the top edge */
+    .box {
+      position: relative;
+      border: 1px solid var(--faint);
+      border-radius: 8px;
+      padding: calc(var(--cell)*.5) 1ch;
+      margin-top: calc(var(--cell)*.5);
+    }
+
+    .box.double {
+      border: 3px double var(--violet);
+      border-radius: 2px;
+    }
+
+    .box>.ttl,
+    .box>.sub {
+      position: absolute;
+      left: 1.5ch;
+      top: calc(var(--cell) * -0.5);
+      background: var(--bg);
+      padding: 0 .5ch;
+      white-space: nowrap;
+      max-width: calc(100% - 3ch);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .box>.sub {
+      top: auto;
+      bottom: calc(var(--cell) * -0.5);
+      left: auto;
+      right: 1.5ch;
+    }
+
+    .box.double>.ttl {
+      top: calc(var(--cell) * -0.5 - 1px);
+    }
+
+    .box.double>.sub {
+      bottom: calc(var(--cell) * -0.5 - 1px);
+    }
+
+    .chip {
+      padding: 0 .6ch;
+      border-radius: 2px;
+    }
+
+    .chip.free {
+      color: var(--lime);
+      background: #133d13;
+      font-weight: 700;
+    }
+
+    .chip.last {
+      color: var(--amber);
+      background: #3d2e08;
+      font-weight: 700;
+    }
+
+    .chip.full {
+      color: #c4c4dc;
+      background: #2a2a40;
+    }
+
+    .chip.down {
+      color: #ff7070;
+      background: #401418;
+      font-weight: 700;
+    }
+
+    .chip.stale {
+      color: var(--red);
+      background: #3d1418;
+    }
+
+    /* header */
+    .top {
+      display: flex;
+      gap: 3ch;
+      align-items: center;
+      flex-wrap: wrap;
+      padding-top: calc(var(--cell)*.75);
+      padding-bottom: calc(var(--cell)*.75);
+    }
+
+    .banner {
+      white-space: pre;
+      line-height: 1;
+      font-size: 14px;
+      letter-spacing: 0;
+    }
+
+    .banner span {
+      display: inline-block;
+      width: 1ch;
+      height: 1em;
+      text-align: center;
+    }
+
+    .stats {
+      flex: 1;
+      min-width: 28ch;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 2ch;
+    }
+
+    .tagline {
+      color: var(--fg);
+    }
+
+    .tagline .caret {
+      color: var(--pink);
+    }
+
+    .pick {
+      margin: calc(var(--cell)*.6) 0 0 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* board */
+    .board {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 62ch), 1fr));
+      gap: 0 1ch;
+      align-items: start;
+    }
+
+    .card {
+      cursor: default;
+    }
+
+    .card.selected {
+      border-color: var(--violet);
+    }
+
+    .card.isdown {
+      border-color: #5a2030;
+    }
+
+    .card.isdown.selected {
+      border-color: var(--red);
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1ch 2ch 5ch 10ch 10ch 10ch 4ch 8ch;
+      gap: 0 1ch;
+      white-space: pre;
+      cursor: pointer;
+    }
+
+    .row.sel {
+      background: var(--sel);
+    }
+
+    .row>span {
+      overflow: hidden;
+    }
+
+    .row.dimmed {
+      opacity: .35;
+    }
+
+    .glass .bub {
+      display: inline-block;
+      width: 2ch;
+    }
+
+    @media (max-width:640px) {
+      body {
+        padding: 16px 8px;
+        font-size: 12.5px;
+      }
+
+      .row {
+        grid-template-columns: 1ch 2ch 5ch 10ch 6ch 4ch;
+      }
+
+      .row .mem,
+      .row .spark {
+        display: none;
+      }
+
+      .banner {
+        font-size: 9px;
+      }
+    }
+
+    .keys {
+      margin-top: var(--cell);
+      color: var(--dim);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 2ch;
+    }
+
+    .keys kbd {
+      font: inherit;
+      color: var(--pink);
+      font-weight: 700;
+    }
+
+    /* overlays */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 5, 10, .72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 10;
+    }
+
+    .overlay.on {
+      display: flex;
+    }
+
+    .modal {
+      background: var(--bg);
+      width: min(72ch, 100%);
+      max-height: 90vh;
+      overflow: auto;
+    }
+
+    .modal.pinkb {
+      border: 3px double var(--pink);
+      border-radius: 2px;
+    }
+
+    .tbl {
+      display: grid;
+      gap: 0 2ch;
+      white-space: pre;
+    }
+
+    .tbl .hd {
+      color: var(--dim);
+    }
+
+    .tbl .on {
+      background: var(--sel);
+    }
+
+    .gate {
+      max-width: 56ch;
+      margin: 12vh auto 0;
+    }
+
+    .gate input {
+      font: inherit;
+      color: #fff;
+      background: transparent;
+      border: 0;
+      outline: 0;
+      width: 30ch;
+      caret-color: var(--pink);
+    }
+
+    .gate .err {
+      color: var(--red);
+      min-height: var(--cell);
+    }
+  </style>
+</head>
+
+<body>
+  <div class="term" id="app"></div>
+  <div class="overlay" id="overlay">
+    <div class="modal box" id="modal"></div>
+  </div>
+
+  <script>
+    // ─── settings ───────────────────────────────────────────────────────────────
+    const CONFIG = {
+      api: "https://happy-hour.mhull.workers.dev/api/snapshot",
+      pollSeconds: 10,
+    };
+    const DEMO = new URLSearchParams(location.search).has("demo") || CONFIG.api.includes("YOUR-SUBDOMAIN");
+
+    // ─── colors: same palette and assignment as render.UserColors ───────────────
+    const USER_PALETTE = ["#ff2e88", "#b967ff", "#ff7a3d", "#5b8cff", "#ffe14d", "#ff8fd8", "#d9a066", "#c77dff", "#ff5e5e"];
+    const LIME = "#39ff14", FAINT = "#34344a", DIM = "#6a6a88", BG = "#0d0d14";
+    const CRC = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+    function crc32(s) { let c = 0xFFFFFFFF; for (const b of new TextEncoder().encode(s)) c = CRC[(c ^ b) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+    const assigned = new Map();
+    function userColor(user) {
+      if (!user) return LIME;
+      if (user === "unknown") return "#9a9ab0";
+      if (!assigned.has(user)) {
+        const used = new Set(assigned.values());
+        const start = crc32(user) % USER_PALETTE.length;
+        let pick = USER_PALETTE[start];
+        for (let i = 0; i < USER_PALETTE.length; i++) { const c = USER_PALETTE[(start + i) % USER_PALETTE.length]; if (!used.has(c)) { pick = c; break; } }
+        assigned.set(user, pick);
+      }
+      return assigned.get(user);
+    }
+
+    // ─── sky banner: a port of happy_hour/sky.py ────────────────────────────────
+    const SMBLOCK = { H: ["█ █", "█▀█"], A: ["▄▀█", "█▀█"], P: ["█▀█", "█▀▀"], Y: ["█▄█", " █ "], O: ["█▀█", "█▄█"], U: ["█ █", "█▄█"], R: ["█▀█", "█▀▄"], " ": [" ", " "] };
+    const hex = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
+    function lerp(a, b, t) { t = Math.min(1, Math.max(0, t)); const A = hex(a), B = hex(b); return "#" + A.map((x, i) => Math.round(x + (B[i] - x) * t).toString(16).padStart(2, "0")).join(""); }
+    function grad(stops, t) { if (stops.length === 1) return stops[0]; t = Math.min(1, Math.max(0, t)) * (stops.length - 1); const i = Math.min(Math.floor(t), stops.length - 2); return lerp(stops[i], stops[i + 1], t - i); }
+    const MASK = (() => {
+      const word = "HAPPY HOUR";
+      const rows = [0, 1].map((r) => [...word].map((ch) => SMBLOCK[ch][r]).join(" "));
+      const m = Array.from({ length: 4 }, () => Array(rows[0].length).fill(false));
+      rows.forEach((row, r) => [...row].forEach((ch, x) => {
+        const [t, b] = { "█": [1, 1], "▀": [1, 0], "▄": [0, 1] }[ch] || [0, 0];
+        m[2 * r][x] = !!t; m[2 * r + 1][x] = !!b;
+      }));
+      return m;
+    })();
+    const TEXT_W = MASK[0].length, TAIL = 10, W = 1 + TEXT_W + 1 + TAIL, H = 6, TAIL_X = 1 + TEXT_W + 2;
+    const DAY = { name: "day", letters: ["#fffbe0", "#ffe14d", "#ffc400"], band: ["#1f63e0", "#3d97ff", "#86ccff"], flank: ["#1f63e0", "#86ccff"], body: "sun", body_y: 1, clouds: true, stars: 0 };
+    const SUNSET = { name: "sunset", letters: ["#ffe14d", "#ff9a3d", "#ff2e88"], band: null, flank: ["#ffe14d", "#ff2e88"], horizon: "#5a1a6e", body: "setting", body_y: 2, stars: 0 };
+    const NIGHT = { name: "night", letters: ["#f6f1ff", "#d8dcff", "#aebcff"], band: ["#3a1d6e", "#141a52", "#06060d"], flank: ["#3a1d6e", "#1b1f5e"], body: "moon", body_y: 1, stars: 1 };
+    function blend(a, b, t) {
+      const three = (s) => { s = s || [BG, BG, BG]; return [0, 1, 2].map((i) => grad(s, i / 2)); };
+      const same = a.body === b.body;
+      return {
+        letters: three(a.letters).map((p, i) => lerp(p, three(b.letters)[i], t)),
+        band: (a.band || b.band) ? three(a.band).map((p, i) => lerp(p, three(b.band)[i], t)) : null,
+        flank: [lerp(a.flank[0], b.flank[0], t), lerp(a.flank[1], b.flank[1], t)],
+        horizon: (a.horizon || b.horizon) ? lerp(a.horizon || BG, b.horizon || BG, t) : null,
+        stars: a.stars + (b.stars - a.stars) * t,
+        body: t < .5 ? a.body : b.body,
+        body_y: same ? a.body_y + (b.body_y - a.body_y) * t : (t < .5 ? a.body_y : b.body_y),
+        clouds: t < .5 ? a.clouds : b.clouds,
+      };
+    }
+    const smooth = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+    function sunEventUTC(doy, lat, lon, rising) {
+      const rad = (d) => d * Math.PI / 180, deg = (r) => r * 180 / Math.PI, mod = (a, n) => ((a % n) + n) % n;
+      const lngHour = lon / 15, t = doy + ((rising ? 6 : 18) - lngHour) / 24;
+      const M = 0.9856 * t - 3.289;
+      const L = mod(M + 1.916 * Math.sin(rad(M)) + 0.020 * Math.sin(rad(2 * M)) + 282.634, 360);
+      let RA = mod(deg(Math.atan(0.91764 * Math.tan(rad(L)))), 360);
+      RA = (RA + (Math.floor(L / 90) - Math.floor(RA / 90)) * 90) / 15;
+      const sinDec = 0.39782 * Math.sin(rad(L)), cosDec = Math.cos(Math.asin(sinDec));
+      const cosH = (Math.cos(rad(90.833)) - sinDec * Math.sin(rad(lat))) / (cosDec * Math.cos(rad(lat)));
+      if (cosH < -1 || cosH > 1) return null;
+      const Hh = (rising ? 360 - deg(Math.acos(cosH)) : deg(Math.acos(cosH))) / 15;
+      return mod(Hh + RA - 0.06571 * t - 6.622 - lngHour, 24);
+    }
+    function sunTimes(loc) {
+      if (!loc) return [420, 1080];
+      const now = new Date(), doy = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 864e5);
+      const off = -now.getTimezoneOffset() / 60;
+      const r = sunEventUTC(doy, loc.lat, loc.lon, true), s = sunEventUTC(doy, loc.lat, loc.lon, false);
+      if (r === null || s === null) return [420, 1080];
+      return [((r + off) * 60 + 1440) % 1440, ((s + off) * 60 + 1440) % 1440];
+    }
+    function themeAt(m, rise, set) {
+      m = ((m % 1440) + 1440) % 1440;
+      if (m >= rise - 45 && m < rise + 45) return [blend(NIGHT, DAY, smooth((m - rise + 45) / 90)), "dawn"];
+      if (m >= set - 60 && m < set + 60) {
+        const u = (m - (set - 60)) / 120, sinking = { ...SUNSET, body_y: .5 + u * 5.5 };
+        if (u < .2) return [blend(DAY, sinking, smooth(u / .2)), "sunset"];
+        if (u > .8) return [blend(sinking, NIGHT, smooth((u - .8) / .2)), "sunset"];
+        return [blend(sinking, sinking, 0), "sunset"];
+      }
+      if (m >= rise + 45 && m < set - 60) return [blend(DAY, DAY, 0), "day"];
+      return [blend(NIGHT, NIGHT, 0), "night"];
+    }
+    const SHAPES = { sun: [".##.", "####", "####", ".##."], setting: ["..####..", ".######.", "########", "########"], moon: [".##.", "##..", "##..", ".##."], cloud: [".##..", "#####"] };
+    function paintBanner(th, frame) {
+      const sky = Array.from({ length: H }, () => Array(W).fill(null));
+      if (th.band) for (let x = 0; x < W; x++) { const c = grad(th.band, x / (W - 1)); for (let y = 0; y < H; y++) sky[y][x] = lerp(c, "#000000", .05 * y); }
+      const px = sky.map((r) => r.slice());
+      const stamp = (shape, x0, y0, fn, clip = H) => shape.forEach((row, dy) => [...row].forEach((ch, dx) => {
+        const x = x0 + dx, y = Math.round(y0) + dy;
+        if (ch === "#" && x >= 0 && x < W && y >= 0 && y < Math.min(H, clip)) px[y][x] = fn(dx, dy);
+      }));
+      if (th.clouds) stamp(SHAPES.cloud, TAIL_X - 1, 3, (dx, dy) => dy === 0 ? "#ffffff" : "#e6f2ff");
+      if (th.body === "sun") {
+        stamp(SHAPES.sun, TAIL_X + 3, th.body_y, (dx, dy) => lerp("#fff7c2", "#ffb000", (Math.abs(dx - 1.5) + Math.abs(dy - 1.5)) / 3));
+        for (const [rx, ry] of [[-1, -1], [4, -1], [-1, 4], [4, 4]]) { const x = TAIL_X + 3 + rx, y = Math.floor(th.body_y) + ry; if (x >= 0 && x < W && y >= 0 && y < H && px[y][x] === sky[y][x]) px[y][x] = "#ffd84d"; }
+      } else if (th.body === "setting") {
+        stamp(SHAPES.setting, TAIL_X + 1, th.body_y, (dx, dy) => lerp("#ffe14d", "#ff4d3a", dy / 3), th.horizon ? H - 1 : H);
+      } else if (th.body === "moon") stamp(SHAPES.moon, TAIL_X + 5, th.body_y, () => "#fff3b0");
+      if (th.horizon) for (let x = 0; x < W; x++) px[H - 1][x] = th.horizon;
+      for (let y = 0; y < 4; y++) for (let x = 0; x < TEXT_W; x++) if (MASK[y][x]) px[y + 1][x + 1] = grad(th.letters, x / Math.max(1, TEXT_W - 1));
+      const stars = new Map();
+      if (th.stars > 0) for (let r = 0; r < H / 2; r++) for (let x = 0; x < W; x++) {
+        if (th.body && x >= TAIL_X + 2) continue;
+        if (px[2 * r][x] !== sky[2 * r][x] || px[2 * r + 1][x] !== sky[2 * r + 1][x]) continue;
+        const h = crc32(`${x}:${r}`);
+        if ((h % 1000) / 1000 < .22 * th.stars) {
+          const tw = (Math.floor(frame / 3) + h) % 7;
+          stars.set(`${r}:${x}`, [tw === 0 ? "✦" : (tw === 1 || tw === 4 ? "⋆" : "·"), lerp(sky[2 * r][x] || BG, ["#fff6d5", "#c9c3ff", "#8d8bc0"][h % 3], Math.min(1, th.stars * 1.3))]);
+        }
+      }
+      const cell = (ch, fg, bg) => `<span style="color:${fg || "inherit"}${bg ? `;background:${bg}` : ""}">${ch}</span>`;
+      const rows = [];
+      for (let r = 0; r < H / 2; r++) {
+        let out = [..."▓▒░ "].map((c) => cell(c, th.flank[0])).join("");
+        for (let x = 0; x < W; x++) {
+          const top = px[2 * r][x], bot = px[2 * r + 1][x], s = stars.get(`${r}:${x}`);
+          if (s) out += cell(s[0], s[1], top || BG);
+          else if (top && bot) out += cell("▀", top, bot);
+          else if (top) out += cell("▀", top);
+          else if (bot) out += cell("▄", bot);
+          else out += cell(" ");
+        }
+        out += [..." ░▒▓"].map((c) => cell(c, th.flank[1])).join("");
+        rows.push(out);
+      }
+      return rows.join("\n");
+    }
+
+    // ─── sayings (a few from happy_hour/sayings.py) ─────────────────────────────
+    const SAYINGS = {
+      any: ["What are we PhDoing today?", "Workshop submission or full papering?", "Adding another model to that eval?",
+        "L.L.M: Looks Like Magic.", "Have we arrived at the ablation station?", "G.P.U: Giant Power User.",
+        "Ready to do some open-weight lifting?", "It's an embarrassingly parallel kind of day.",
+        "Earth has one core. I have multi-cores.", "P.S.A.: GiB stands for gibibytes."],
+      free_none: ["Every GPU is busy. Great time to write the related work.", "Standing room only. Maybe tune that learning rate by hand?"],
+      free_many: ["Fans are idle, let's change that.", "Ready to burn some tokens?"],
+    };
+    const PHASE_EMOJI = { dawn: "🌅", day: "☀️", sunset: "🌇", night: "🌙", late: "🌙" };
+
+    // ─── model helpers (match collect.py) ───────────────────────────────────────
+    const NOMINAL = [2, 4, 6, 8, 10, 11, 12, 16, 20, 24, 32, 40, 48, 64, 80, 94, 96, 141, 180, 192];
+    const nominalGB = (mib) => { const g = mib / 1024; for (const s of NOMINAL) if (s >= g - .5) return s; return Math.round(g); };
+    function shortModel(name) {
+      let o = name; for (const t of ["NVIDIA ", "GeForce ", " Workstation Edition", " Max-Q", " Generation"]) o = o.split(t).join(" ");
+      for (const t of ["-SXM4-", "-SXM5-", "-PCIE-", "-SXM-"]) o = o.split(t).join(" ");
+      return o.trim().split(/\s+/).join(" ") || name;
+    }
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const pad = (s, n, right = false) => { s = String(s); if (s.length > n) return s.slice(0, Math.max(0, n - 1)) + "…"; return right ? s.padStart(n) : s.padEnd(n); };
+    function shares(gpu) {
+      const by = new Map();
+      for (const p of gpu.procs) { const e = by.get(p.user) || [p.user, 0, 0]; e[1] += p.mem || 0; e[2] += 1; by.set(p.user, e); }
+      return [...by.values()].sort((a, b) => b[1] - a[1]);
+    }
+    const owner = (g) => g.procs.length ? shares(g)[0][0] : null;
+    const isFree = (g) => g.procs.length === 0;
+    function ownerLabel(g, width = 10) {
+      const sh = shares(g); if (!sh.length) return "free";
+      const [top, , n] = sh[0]; const extra = sh.length - 1;
+      let badge = extra ? `+${extra}` : (n > 1 ? `×${n}` : ""); if (badge) badge = " " + badge;
+      return top.slice(0, Math.max(1, width - badge.length)) + badge;
+    }
+    const fmtAge = (s) => s < 90 ? `${Math.round(s)}s` : s < 5400 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`;
+    const fmtElapsed = (s) => s == null ? "—" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}` : `${Math.floor(s / 86400)}d${Math.floor(s % 86400 / 3600)}h`;
+
+    // ─── state ──────────────────────────────────────────────────────────────────
+    const S = {
+      snap: null, receivedAt: 0, error: null, frame: 0,
+      history: new Map(),          // "host:idx" -> [[t, util]...] (built up while the page is open)
+      sel: null,                   // [host, idx]
+      filterFree: false, highlight: null, overlay: null, barCursor: 0,
+      tagline: null, taglineAt: 0, greeted: false,
+    };
+    const key = (h, i) => `${h}:${i}`;
+    function stateOf(host, g) {
+      if (isFree(g)) return "free";
+      if (g.util == null) return "busy";
+      const hist = S.history.get(key(host, g.index)) || [];
+      const cutoff = Date.now() / 1000 - 60;
+      const samples = hist.filter(([t]) => t >= cutoff).map(([, u]) => u);
+      return Math.max(g.util, ...samples) < 3 ? "nursing" : "busy";
+    }
+    function recordHistory(snap) {
+      const t = snap.generated_at;
+      for (const h of snap.hosts) for (const g of h.gpus) {
+        const k = key(h.name, g.index), arr = S.history.get(k) || [];
+        if (!arr.length || arr[arr.length - 1][0] !== t) arr.push([t, g.util ?? 0]);
+        while (arr.length > 60) arr.shift();
+        S.history.set(k, arr);
+      }
+    }
+    const hosts = () => (S.snap?.hosts || []).filter((h) => !S.filterFree || h.gpus.some(isFree));
+    const isDown = (h) => h.status !== "ok";
+    function flatGPUs() { const out = []; for (const h of hosts()) for (const g of h.gpus) out.push([h.name, g.index]); return out; }
+    function findGPU(sel) { if (!sel) return [null, null]; const h = (S.snap?.hosts || []).find((x) => x.name === sel[0]); return [h, h?.gpus.find((g) => g.index === sel[1])]; }
+
+    // ─── pieces ─────────────────────────────────────────────────────────────────
+    function chip(h) {
+      if (isDown(h)) return `<span class="chip down">86'd</span>`;
+      const free = h.gpus.filter(isFree).length;
+      if (free >= 3) return `<span class="chip free">${free} free</span>`;
+      if (free) return `<span class="chip last">last call · ${free} free</span>`;
+      return `<span class="chip full">full house</span>`;
+    }
+    function modelSummary(gpus) {
+      const m = new Map(); for (const g of gpus) { const k = `${shortModel(g.model)} ${nominalGB(g.mem_total)}G`; m.set(k, (m.get(k) || 0) + 1); }
+      return [...m].map(([k, n]) => `${n}× ${k}`).join(" + ");
+    }
+    function vramBar(g, st, color, w = 10) {
+      if (g.mem_total <= 0 || st === "free") return `<span class="faint">${"░".repeat(w)}</span>`;
+      let f = Math.min(w, Math.round(g.mem_used / g.mem_total * w)); if (g.mem_used > 0) f = Math.max(1, f);
+      return `<span style="color:${color}">${(st === "busy" ? "█" : "▒").repeat(f)}</span><span class="faint">${"░".repeat(w - f)}</span>`;
+    }
+    function spark(vals, color, w = 8) {
+      const t = "▁▂▃▄▅▆▇█"; vals = vals.slice(-w); vals = Array(w - vals.length).fill(0).concat(vals);
+      return `<span style="color:${color}">${vals.map((v) => t[Math.min(7, Math.max(0, Math.floor(v * 8 / 101)))]).join("")}</span>`;
+    }
+    function glass(host, g, st, color) {
+      let fill = " ";
+      if (st === "nursing") fill = `<span style="color:${color}">▒</span>`;
+      else if (st === "busy") { const lv = "▁▂▃▄▅▆▇█", fr = g.mem_total ? g.mem_used / g.mem_total : 0; fill = `<span style="color:${color}">${lv[Math.min(7, Math.max(0, Math.round(fr * 8) - 1))]}</span>`; }
+      let bub = "  ";
+      if (st === "busy" && (g.util || 0) >= 3) {
+        const seq = ["  ", "· ", "∘·", "°∘", " °", "  "], util = g.util || 0, speed = util >= 66 ? 1 : util >= 33 ? 2 : 3;
+        bub = seq[(Math.floor(S.frame / speed) + crc32(`${host}:${g.index}`)) % seq.length];
+      }
+      return `<span class="glass"><span class="dim">▕</span>${fill}<span class="dim">▏</span><span class="bub" style="color:${color}">${bub}</span></span>`;
+    }
+    function dimmed(g) { return S.highlight && !g.procs.some((p) => p.user === S.highlight); }
+
+    function card(h) {
+      const selected = S.sel && S.sel[0] === h.name;
+      const cls = ["box", "card", selected ? "selected" : "", isDown(h) ? "isdown" : ""].join(" ");
+      const title = `<span class="ttl"><b class="white">${esc(h.emoji)} ${esc(h.name)}</b> ${chip(h)}</span>`;
+      const sub = h.gpus.length ? `<span class="sub dim">${esc(modelSummary(h.gpus))}</span>` : "";
+      let body = "";
+      for (const g of h.gpus) {
+        const st = stateOf(h.name, g), o = owner(g), color = userColor(o), k = key(h.name, g.index);
+        const isSel = S.sel && key(...S.sel) === k, dim = dimmed(g);
+        const ownerCell = o ? `<b style="color:${dim ? FAINT : color}">${esc(pad(ownerLabel(g), 10))}</b>` : `<span class="it" style="color:${dim ? FAINT : LIME}">${pad("free", 10)}</span>`;
+        const hist = (S.history.get(k) || []).map(([, u]) => u);
+        body += `<div class="row${isSel ? " sel" : ""}${dim ? " dimmed" : ""}" data-k="${esc(k)}">` +
+          `<span> </span><span class="${isSel ? "b white" : "dim"}">${pad(g.index, 2, true)}</span>${glass(h.name, g, st, color)}` +
+          `${ownerCell}<span>${vramBar(g, st, color)}</span>` +
+          `<span class="mem ${o ? "white" : "faint"}">${pad(`${(g.mem_used / 1024).toFixed(1)}/${nominalGB(g.mem_total)}G`, 10, true)}</span>` +
+          `<span class="${g.util ? "white" : "faint"}">${pad(g.util == null ? "—" : g.util + "%", 4, true)}</span>` +
+          `<span class="spark">${spark(hist, o ? color : FAINT)}</span></div>`;
+      }
+      if (isDown(h)) {
+        const extra = h.gpus.length && h.age != null ? ` · last seen ${fmtAge(h.age + (Date.now() / 1000 - S.snap.generated_at))} ago` : "";
+        body += `<div class="red">✖ ${esc(h.message || h.status)}</div>${h.gpus.length ? "" : `<div class="dim">retrying soon${extra}</div>`}`;
+        if (h.gpus.length && extra) body += `<div class="dim">${extra.slice(3)}</div>`;
+      }
+      return `<div class="${cls}" data-host="${esc(h.name)}">${title}${body || "&nbsp;"}${sub}</div>`;
+    }
+
+    function lexGreater(a, b) { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; }
+    function bestGPU() {
+      let best = null;
+      for (const h of S.snap?.hosts || []) {
+        if (isDown(h)) continue;
+        const free = h.gpus.filter(isFree);
+        for (const g of free) {
+          const score = [g.mem_total, g.power_limit || 0, free.length, -(g.temp || 0)];
+          if (!best || lexGreater(score, best[0])) best = [score, h, g];
+        }
+      }
+      return best ? [best[1], best[2]] : null;
+    }
+    function pickLine() {
+      if (!S.snap) return `<span class="dim it">🍹 the bartender is taking orders…</span>`;
+      const b = bestGPU();
+      if (!b) return `<span class="dim it">🍹 nothing free right now: every GPU is poured</span>`;
+      const [h, g] = b, others = h.gpus.filter(isFree).length - 1;
+      return `<b class="amber">🍹 bartender's pick ▸ </b><b class="white">${esc(h.name)}·${g.index}</b>` +
+        `<span class="lime">  ${esc(shortModel(g.model))} ${nominalGB(g.mem_total)}G</span>` +
+        (others ? `<span class="dim"> · ${others} more free there</span>` : "") +
+        `   <b class="pink">o</b><span class="dim"> go there</span>`;
+    }
+
+    function userStats() {
+      const m = new Map();
+      for (const h of S.snap?.hosts || []) for (const g of h.gpus) for (const [u, mem, n] of shares(g)) {
+        const e = m.get(u) || { user: u, gpus: 0, mem: 0, procs: 0, hosts: new Set() };
+        e.gpus += 1; e.mem += mem; e.procs += n; e.hosts.add(h.name); m.set(u, e);
+      }
+      return [...m.values()].sort((a, b) => b.gpus - a.gpus || b.mem - a.mem);
+    }
+
+    function header(theme, phase) {
+      const all = (S.snap?.hosts || []).flatMap((h) => h.gpus);
+      const free = all.filter(isFree).length;
+      const age = S.snap ? Date.now() / 1000 - S.snap.generated_at : 0;
+      const interval = S.snap?.interval || 5;
+      const stale = S.snap && age > Math.max(3 * Math.max(interval, CONFIG.pollSeconds), 45);
+      const users = userStats();
+      const shown = users.slice(0, 6);
+      const legend = shown.map((u) => `<span style="color:${userColor(u.user)}${S.highlight && S.highlight !== u.user ? ";opacity:.4" : ""}">●</span> <span>${esc(u.user)}</span> <span class="dim">${u.gpus}</span>`).join("") +
+        (users.length > shown.length ? `<span class="dim">+${users.length - shown.length} more · <b class="pink">u</b></span>` : "");
+      const flags = [S.filterFree ? "free only" : "", S.highlight ? `◉ ${esc(S.highlight)}` : ""].filter(Boolean);
+      const tag = taglineHTML();
+      return `<div class="box double top" style="border-color:${theme.flank[1]}">
+    <span class="ttl"><b class="pink">🍸 happy hour</b> <span class="dim">· GPUs across the lab</span></span>
+    <div class="banner">${paintBanner(theme, S.frame)}</div>
+    <div class="stats">
+      <div><b class="lime">${free} free</b><span class="dim"> of ${all.length} GPUs · ${(S.snap?.hosts || []).length} machines</span></div>
+      <div class="dim">${S.snap ? `updated ${fmtAge(age)} ago` : DEMO ? "demo data" : "connecting…"}
+        ${stale ? ` <span class="chip stale">stale: is the collector running?</span>` : ""}
+        ${S.error ? ` <span class="red">· ${esc(S.error)}</span>` : ""}${DEMO ? ` <span class="violet">· demo</span>` : ""}</div>
+      <div class="legend">${legend || `<span class="dim">nobody's drinking</span>`}</div>
+      ${flags.length ? `<div class="dim">${flags.join(" · ")} · <b class="pink">esc</b> clears</div>` : ""}
+    </div>
+    ${tag ? `<span class="sub tagline" style="left:1.5ch;right:auto">${tag}</span>` : ""}
+  </div>`;
+    }
+
+    // tagline typed onto the header's bottom border, then swept away (as in the terminal)
+    function say(phase) {
+      const all = (S.snap?.hosts || []).flatMap((h) => h.gpus), free = all.filter(isFree).length;
+      let pool = SAYINGS.any.slice();
+      if (all.length && free === 0) pool = pool.concat(SAYINGS.free_none, SAYINGS.free_none);
+      else if (all.length && free >= Math.max(2, all.length / 2)) pool = pool.concat(SAYINGS.free_many);
+      const text = pool[Math.floor(Math.random() * pool.length)];
+      S.tagline = `${PHASE_EMOJI[phase] || "🍸"} ${text}`; S.taglineAt = performance.now();
+    }
+    function taglineHTML() {
+      if (!S.tagline) return "";
+      const t = (performance.now() - S.taglineAt) / 1000, chars = [...S.tagline];
+      const typed = Math.min(chars.length, Math.floor(t * 28));
+      if (t < 24) return esc(chars.slice(0, typed).join("")) + (typed < chars.length ? `<span class="caret">▌</span>` : "");
+      const covered = Math.floor((t - 24) * 30);
+      if (covered >= chars.length) { S.tagline = null; return ""; }
+      return esc(chars.slice(covered).join(""));
+    }
+
+    function keyBar() {
+      const k = [["←↑↓→", "move"], ["⏎", "the tab"], ["o", "bartender's pick"], ["f", "free only"], ["u", "bar tab"], ["?", "help"], ["esc", "clear"]];
+      return `<div class="keys">${k.map(([a, b]) => `<span><kbd>${a}</kbd> ${b}</span>`).join("")}</div>`;
+    }
+
+    // ─── overlays ───────────────────────────────────────────────────────────────
+    function receipt() {
+      const [h, g] = findGPU(S.sel); if (!g) return "";
+      const st = stateOf(h.name, g), o = owner(g), color = userColor(o);
+      const hist = (S.history.get(key(h.name, g.index)) || []).map(([, u]) => u);
+      const rows = [
+        ["MODEL", `<b class="white">${esc(shortModel(g.model))}</b> <span class="dim">${nominalGB(g.mem_total)}G</span>`],
+        ["VRAM", `${vramBar(g, st, color, 24)}  ${(g.mem_used / 1024).toFixed(1)} / ${(g.mem_total / 1024).toFixed(1)} GiB`],
+        ["UTIL", `${spark(hist, o ? color : FAINT, 24)}  ${g.util == null ? "—" : g.util + "%"}`],
+        ["TEMP", g.temp == null ? "—" : `${g.temp}°C`],
+        ["POWER", g.power == null ? "—" : `${Math.round(g.power)} W${g.power_limit ? ` <span class="dim">of ${Math.round(g.power_limit)} W</span>` : ""}`],
+        ["STATE", st === "free" ? `<span class="lime">free: it's all yours</span>` : st === "nursing" ? `<span class="amber">nursing: VRAM held, ~0% util for a minute</span>` : `<span style="color:${color}">pouring</span>`],
+      ];
+      let procs = "";
+      if (g.procs.length) {
+        procs = `<div class="tbl" style="grid-template-columns:auto auto auto 1fr;margin-top:var(--cell)"><span class="hd">USER</span><span class="hd">VRAM</span><span class="hd">TIME</span><span class="hd">PROCESS</span>` +
+          g.procs.slice().sort((a, b) => (b.mem || 0) - (a.mem || 0)).map((p) =>
+            `<b style="color:${userColor(p.user)}">${esc(p.user)}</b><span>${p.mem == null ? "—" : (p.mem / 1024).toFixed(1) + "G"}</span><span class="dim">${fmtElapsed(p.elapsed)}</span><span>${esc(p.name)}</span>`).join("") + `</div>`;
+      } else procs = `<div class="lime it" style="margin-top:var(--cell)">no processes, it's all yours</div>`;
+      return `<span class="ttl"><b class="pink">🧾 ${esc(h.emoji)} ${esc(h.name)} · GPU ${g.index}</b></span>
+    <div class="tbl" style="grid-template-columns:7ch 1fr">${rows.map(([a, b]) => `<span class="dim">${a}</span><span>${b}</span>`).join("")}</div>
+    ${procs}<div class="dim" style="margin-top:var(--cell);text-align:center">←→ prev/next GPU · esc close</div>`;
+    }
+    function barTab() {
+      const users = userStats();
+      if (!users.length) return `<span class="ttl"><b class="pink">🧾 bar tab</b></span><div class="dim">the tab is empty</div>`;
+      S.barCursor = Math.min(S.barCursor, users.length - 1);
+      return `<span class="ttl"><b class="pink">🧾 bar tab</b></span>
+    <div class="tbl" style="grid-template-columns:2ch auto auto auto 1fr">
+      <span></span><span class="hd">USER</span><span class="hd">GPUs</span><span class="hd">VRAM</span><span class="hd">WHERE</span>
+      ${users.map((u, i) => { const on = i === S.barCursor ? " on" : ""; return `<span class="pink${on}" data-u="${esc(u.user)}">${S.highlight === u.user ? "◉" : " "}</span><b class="${on.trim()}" data-u="${esc(u.user)}" style="color:${userColor(u.user)};cursor:pointer">${esc(u.user)}</b><span class="${on.trim()}">${u.gpus}${u.procs > u.gpus ? ` <span class="dim">×${u.procs}</span>` : ""}</span><span class="${on.trim()}">${(u.mem / 1024).toFixed(0)}G</span><span class="dim${on}">${esc([...u.hosts].join(" "))}</span>`; }).join("")}
+    </div><div class="dim" style="margin-top:var(--cell);text-align:center">↑↓ choose · ⏎ highlight user${S.highlight ? " · c clear" : ""} · esc close</div>`;
+    }
+    function help() {
+      const k = [["←↑↓→", "move between GPUs (or click)"], ["⏎", "the tab: everything about the selected GPU"], ["o", "jump to the bartender's pick"], ["f", "only machines with a free GPU"], ["u", "bar tab: who's using what (⏎ highlights a user)"], ["esc", "close / clear filters"], ["?", "this menu"]];
+      return `<span class="ttl"><b class="pink">🍸 drinks menu</b></span>
+    <div class="tbl" style="grid-template-columns:5ch 1fr">${k.map(([a, b]) => `<b class="pink">${a}</b><span>${b}</span>`).join("")}</div>
+    <div class="dim" style="margin-top:var(--cell)">Chips: <span class="chip free">3 free</span> <span class="chip last">last call · 1 free</span> <span class="chip full">full house</span> <span class="chip down">86'd</span>
+    <br>Badges: ×N = that user's processes on one GPU · +N = more users share it.<br>Glass ▒ = nursing (holding VRAM at ~0% util). Snapshot from one collector, refreshed every few seconds.</div>`;
+    }
+
+    // ─── render ─────────────────────────────────────────────────────────────────
+    function render() {
+      const app = document.getElementById("app");
+      if (!S.snap && S.needKey) return renderGate(app);
+      const now = new Date(), minute = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+      const [rise, set] = sunTimes(S.snap?.location);
+      let [theme, phase] = themeAt(minute, rise, set);
+      if (phase === "night" && minute < rise) phase = "late";
+      if (S.snap && !S.greeted) { S.greeted = true; say(phase); }
+      const hs = hosts();
+      app.innerHTML = header(theme, phase) +
+        `<div class="pick">${pickLine()}</div>` +
+        `<div class="board">${hs.length ? hs.map(card).join("") : `<div class="dim" style="padding:var(--cell) 0">${S.snap ? "nothing on the menu (filters hiding every host? press esc)" : "🍹 the bartender is taking orders…"}</div>`}</div>` +
+        keyBar();
+      const ov = document.getElementById("overlay"), modal = document.getElementById("modal");
+      if (S.overlay) {
+        ov.classList.add("on");
+        modal.className = "modal box double" + (S.overlay === "help" ? "" : " pinkb");
+        modal.innerHTML = S.overlay === "receipt" ? receipt() : S.overlay === "tab" ? barTab() : help();
+      } else ov.classList.remove("on");
+    }
+    function renderGate(app) {
+      if (app.querySelector(".gate")) return;
+      app.innerHTML = `<div class="gate box double"><span class="ttl"><b class="pink">🍸 happy hour</b></span>
+    <div>This bar is for lab members.</div><div class="dim">Ask in the lab channel for the password.</div><br>
+    <form id="gate"><span class="pink">password ▸ </span><input id="pw" type="password" autocomplete="current-password" autofocus></form>
+    <div class="err" id="gateErr">${esc(S.error || "")}</div></div>`;
+      document.getElementById("gate").onsubmit = (e) => { e.preventDefault(); const v = document.getElementById("pw").value; try { localStorage.setItem("hh-key", v); } catch { } S.key = v; S.needKey = false; S.error = null; poll(); };
+      document.getElementById("pw").focus();
+    }
+
+    // ─── data ───────────────────────────────────────────────────────────────────
+    function getKey() { if (S.key != null) return S.key; try { return localStorage.getItem("hh-key"); } catch { return null; } }
+    async function poll() {
+      if (DEMO) { S.snap = demoSnapshot(); recordHistory(S.snap); render(); return; }
+      const k = getKey();
+      if (!k) { S.needKey = true; render(); return; }
+      try {
+        const r = await fetch(CONFIG.api, { headers: { "X-Lab-Key": k }, cache: "no-store" });
+        if (r.status === 401) { try { localStorage.removeItem("hh-key"); } catch { } S.key = null; S.needKey = true; S.snap = null; S.error = "wrong password, try again"; document.getElementById("app").innerHTML = ""; render(); return; }
+        if (r.status === 404) { S.error = "no snapshot yet: start the collector"; render(); return; }
+        if (!r.ok) throw new Error(`server said ${r.status}`);
+        S.snap = await r.json(); S.error = null; recordHistory(S.snap);
+      } catch (e) { S.error = `can't reach the bar (${e.message})`; }
+      render();
+    }
+    let timer = null;
+    function schedule() { clearInterval(timer); timer = setInterval(() => { if (!document.hidden) poll(); }, CONFIG.pollSeconds * 1000); }
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
+
+    // ─── keys + mouse ───────────────────────────────────────────────────────────
+    function move(dx, dy) {
+      const flat = flatGPUs(); if (!flat.length) return;
+      if (!S.sel) { S.sel = flat[0]; return; }
+      let i = flat.findIndex((s) => key(...s) === key(...S.sel)); if (i < 0) i = 0;
+      if (dy) i = (i + dy + flat.length) % flat.length;
+      if (dx) { const names = [...new Set(flat.map((s) => s[0]))]; const hi = (names.indexOf(flat[i][0]) + dx + names.length) % names.length; i = flat.findIndex((s) => s[0] === names[hi]); }
+      S.sel = flat[i];
+    }
+    document.addEventListener("keydown", (e) => {
+      if (e.target.tagName === "INPUT" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = e.key; let handled = true;
+      if (S.overlay === "tab") {
+        const users = userStats();
+        if (k === "ArrowDown") S.barCursor = Math.min(users.length - 1, S.barCursor + 1);
+        else if (k === "ArrowUp") S.barCursor = Math.max(0, S.barCursor - 1);
+        else if (k === "Enter") { const u = users[S.barCursor]?.user; S.highlight = S.highlight === u ? null : u; }
+        else if (k === "c" || k === "Backspace") S.highlight = null;
+        else if (k === "Escape" || k === "u") S.overlay = null;
+        else handled = false;
+      } else if (S.overlay === "receipt") {
+        if (k === "ArrowRight" || k === "ArrowDown") move(0, 1);
+        else if (k === "ArrowLeft" || k === "ArrowUp") move(0, -1);
+        else if (k === "Escape" || k === "Enter") S.overlay = null;
+        else handled = false;
+      } else if (S.overlay === "help") { if (k === "Escape" || k === "?") S.overlay = null; else handled = false; }
+      else if (k === "ArrowDown" || k === "j") move(0, 1);
+      else if (k === "ArrowUp" || k === "k") move(0, -1);
+      else if (k === "ArrowRight" || k === "l") move(1, 0);
+      else if (k === "ArrowLeft" || k === "h") move(-1, 0);
+      else if (k === "Enter") { if (!S.sel) move(0, 0); if (S.sel) S.overlay = "receipt"; }
+      else if (k === "o") { const b = bestGPU(); if (b) S.sel = [b[0].name, b[1].index]; }
+      else if (k === "f") S.filterFree = !S.filterFree;
+      else if (k === "u") { const users = userStats(); S.barCursor = Math.max(0, users.findIndex((u) => u.user === S.highlight)); S.overlay = "tab"; }
+      else if (k === "?") S.overlay = "help";
+      else if (k === "Escape") { if (S.sel || S.filterFree || S.highlight) { S.sel = null; S.filterFree = false; S.highlight = null; } }
+      else handled = false;
+      if (handled) { e.preventDefault(); render(); }
+    });
+    document.addEventListener("click", (e) => {
+      const row = e.target.closest(".row");
+      const u = e.target.closest("[data-u]");
+      if (u) { const name = u.dataset.u; S.highlight = S.highlight === name ? null : name; render(); return; }
+      if (row) { const [h, i] = [row.dataset.k.slice(0, row.dataset.k.lastIndexOf(":")), +row.dataset.k.split(":").pop()]; const same = S.sel && key(...S.sel) === row.dataset.k; S.sel = [h, i]; if (same) S.overlay = "receipt"; render(); return; }
+      if (e.target.id === "overlay") { S.overlay = null; render(); }
+    });
+
+    // ─── demo snapshot (made-up machines and people) ────────────────────────────
+    function demoSnapshot() {
+      const t = Date.now() / 1000, w = (b, a = 6) => Math.max(0, Math.min(100, Math.round(b + Math.sin(t / 7 + b) * a)));
+      const P = (user, gb, name, h) => ({ user, mem: Math.round(gb * 1024), name, elapsed: h * 3600 + 120 });
+      const G = (index, model, total, util, procs, temp = 40, pl = 700) => ({ index, model, mem_total: total, mem_used: procs.reduce((s, p) => s + p.mem, 0) + (procs.length ? 300 : 0), util: procs.length ? util : 0, temp, power: procs.length ? pl * util / 140 + 80 : 70, power_limit: pl, procs });
+      const H200 = "NVIDIA H200", A40 = "NVIDIA A40", R6K = "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition";
+      return {
+        schema: 1, generated_at: t - 2, interval: 5, location: { lat: 33.776, lon: -84.398 },
+        hosts: [
+          {
+            name: "negroni", emoji: "🍸", status: "ok", age: 2, gpus: [
+              G(0, H200, 143771, w(97), [P("ada", 129, "VLLM::EngineCore", 15)], 48),
+              G(1, H200, 143771, w(95), [P("ada", 129, "VLLM::EngineCore", 15)], 46),
+              G(2, H200, 143771, w(64, 20), [P("grace", 70, "python train.py", 3), P("alan", 22, "python", 1)], 44),
+              G(3, H200, 143771, 0, [], 31)]
+          },
+          {
+            name: "mojito", emoji: "🍹", status: "ok", age: 2, gpus: [
+              G(0, A40, 46068, 0, [], 30, 300), G(1, A40, 46068, w(88), [P("kat", 40, "torchrun", 30)], 61, 300),
+              G(2, A40, 46068, w(85), [P("kat", 40, "torchrun", 30)], 60, 300), G(3, A40, 46068, 0, [], 29, 300),
+              G(4, A40, 46068, 1, [P("linus", 31, "jupyter-kernel", 52)], 33, 300), G(5, A40, 46068, w(70, 25), [P("noam", 12, "python", 2), P("noam", 9, "python", 2), P("noam", 8, "python", 2)], 52, 300),
+              G(6, A40, 46068, w(76), [P("grace", 38, "python eval.py", 5)], 55, 300), G(7, A40, 46068, 0, [], 28, 300)]
+          },
+          {
+            name: "sazerac", emoji: "🥃", status: "ok", age: 2, gpus: Array.from({ length: 8 }, (_, i) =>
+              G(i, R6K, 97887, w(90 - i * 3), [P(i < 5 ? "ada" : "barbara", 80, "python grpo.py", 9)], 50 + i, 600))
+          },
+          { name: "daiquiri", emoji: "🍋", status: "error", message: "no answer", age: null, gpus: [] },
+        ],
+      };
+    }
+
+    // ─── go ─────────────────────────────────────────────────────────────────────
+    poll(); schedule();
+    setInterval(() => { S.frame++; if (S.snap) render(); }, 200);   // bubbles, stars, tagline
+  </script>
+</body>
+
+</html>
