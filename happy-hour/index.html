@@ -377,6 +377,50 @@
       font-size: 12px;
       cursor: pointer;
     }
+
+    /* glasses view: each GPU is a little glass, laid out on wrapping shelves */
+    .board.glassesboard {
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 32ch), 1fr));
+    }
+
+    .shelf {
+      display: flex;
+      flex-wrap: wrap;
+      white-space: pre;
+      line-height: var(--cell);
+    }
+
+    .glasscol {
+      display: inline-block;
+      vertical-align: top;
+      cursor: pointer;
+    }
+
+    .glasscol>div {
+      height: var(--cell);
+    }
+
+    #toast {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 20;
+      padding: 4px 12px;
+      border: 1px solid var(--violet);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--fg);
+    }
+
+    .modal input {
+      font: inherit;
+      color: #fff;
+      background: transparent;
+      border: 0;
+      outline: 0;
+      width: 36ch;
+      caret-color: var(--pink);
+    }
   </style>
 </head>
 
@@ -397,12 +441,16 @@
 
     // ─── colors: same palette and assignment as render.UserColors ───────────────
     const USER_PALETTE = ["#ff2e88", "#b967ff", "#ff7a3d", "#5b8cff", "#ffe14d", "#ff8fd8", "#d9a066", "#c77dff", "#ff5e5e"];
-    const LIME = "#39ff14", FAINT = "#34344a", DIM = "#6a6a88", BG = "#0d0d14";
+    const LIME = "#39ff14", FAINT = "#34344a", DIM = "#6a6a88", BG = "#0d0d14", CYAN = "#00e5ff";
+    // who "you" are, for the ★ marker, cyan colour and the `m` (mine) filter: ?me=<user> or localStorage
+    const ME = (() => { try { return new URLSearchParams(location.search).get("me") || localStorage.getItem("hh-me") || null; } catch { return null; } })();
+    const isMe = (u) => !!ME && u === ME;
     const CRC = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
     function crc32(s) { let c = 0xFFFFFFFF; for (const b of new TextEncoder().encode(s)) c = CRC[(c ^ b) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
     const assigned = new Map();
     function userColor(user) {
       if (!user) return LIME;
+      if (isMe(user)) return CYAN;
       if (user === "unknown") return "#9a9ab0";
       if (!assigned.has(user)) {
         const used = new Set(assigned.values());
@@ -480,6 +528,70 @@
       }
       if (m >= rise + 45 && m < set - 60) return [blend(DAY, DAY, 0), "day"];
       return [blend(NIGHT, NIGHT, 0), "night"];
+    }
+    const phaseAt = (m, rise, set) => themeAt(m, rise, set)[1];
+    // ``` : a round of shots fast-forwards the sky to the next time of day (port of tui.action_shot)
+    function nextPhase(minute, rise, set) {
+      const phase = phaseAt(minute, rise, set);
+      let target, name;
+      if (phase === "night" || phase === "dawn") { target = rise + 120; name = "day"; }
+      else if (phase === "day") { target = set; name = "sunset"; }
+      else { target = set + 150; name = "night"; }
+      const delta = (((target - minute) % 1440) + 1440) % 1440;
+      return [delta || 1440, name];
+    }
+    function warpPath(start, delta, rise, set, steps = 240) {
+      const weight = (m) => (phaseAt(m, rise, set) === "dawn" || phaseAt(m, rise, set) === "sunset") ? 10 : 1;
+      const marks = []; for (let i = 0; i <= steps; i++) marks.push(delta * i / steps);
+      const cum = [0];
+      for (let i = 0; i < marks.length - 1; i++) { const a = marks[i], b = marks[i + 1]; cum.push(cum[cum.length - 1] + weight(start + (a + b) / 2) * (b - a)); }
+      const total = cum[cum.length - 1] || 1, out = []; let j = 0;
+      for (let i = 0; i <= steps; i++) {
+        const target = total * i / steps;
+        while (j < steps && cum[j + 1] < target) j++;
+        const span = j < steps ? cum[j + 1] - cum[j] : 1;
+        const frac = span === 0 ? 0 : (target - cum[j]) / span;
+        out.push(marks[j] + (marks[Math.min(j + 1, steps)] - marks[j]) * Math.min(1, Math.max(0, frac)));
+      }
+      return out;
+    }
+    const clockMinute = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes() + n.getSeconds() / 60; };
+    function currentOffset() {
+      if (!S.warpAnim) return S.warpOffset;
+      const { start, from, to } = S.warpAnim;
+      const t = Math.min(1, (nowSec() - start) / WARP_SECONDS), eased = t * t * (3 - 2 * t), path = S.warpPath;
+      if (!path.length) return from + (to - from) * eased;
+      const pos = eased * (path.length - 1), i = Math.min(Math.floor(pos), path.length - 2);
+      return from + path[i] + (path[i + 1] - path[i]) * (pos - i);
+    }
+    const skyMinute = () => (((clockMinute() + currentOffset()) % 1440) + 1440) % 1440;
+    function shot() {
+      const now = nowSec();
+      S.shots.push(now); while (S.shots.length > 3) S.shots.shift();
+      if (S.shots.length < 3 || now - S.shots[0] > SHOTS_WINDOW) return;
+      S.shots = [];
+      const [rise, set] = sunTimes(S.snap?.location), start = currentOffset();
+      const minute = (((clockMinute() + start) % 1440) + 1440) % 1440;
+      let [delta, phase] = nextPhase(minute, rise, set);
+      const realPhase = phaseAt(clockMinute(), rise, set);
+      if (phase === realPhase && (start % 1440)) delta = ((((-start) % 1440) + 1440) % 1440) || 1440;
+      S.warpPath = warpPath(minute, delta, rise, set);
+      S.warpAnim = { start: now, from: start, to: start + delta };
+      requestAnimationFrame(warpTick);
+    }
+    function warpTick() {
+      if (!S.warpAnim) return;
+      if (nowSec() - S.warpAnim.start >= WARP_SECONDS) {
+        S.warpOffset = ((S.warpAnim.to % 1440) + 1440) % 1440;
+        S.warpAnim = null;
+        const [rise, set] = sunTimes(S.snap?.location);
+        let ph = phaseAt(skyMinute(), rise, set); if (ph === "night" && skyMinute() < rise) ph = "late";
+        say(ph);
+        render();
+        return;
+      }
+      render();
+      requestAnimationFrame(warpTick);
     }
     const SHAPES = { sun: [".##.", "####", "####", ".##."], setting: ["..####..", ".######.", "########", "########"], moon: [".##.", "##..", "##..", ".##."], cloud: [".##..", "#####"] };
     function drawBanner(canvas, th, frame) {
@@ -571,9 +683,22 @@
       snap: null, receivedAt: 0, error: null, frame: 0,
       history: new Map(),          // "host:idx" -> [[t, util]...] (built up while the page is open)
       sel: null,                   // [host, idx]
-      filterFree: false, highlight: null, overlay: null, barCursor: 0,
+      filterFree: false, filterMine: false, highlight: null, overlay: null, barCursor: 0,
+      picks: new Set(),            // "host:idx" of GPUs the user has picked (space)
       tagline: null, taglineAt: 0, greeted: false,
+      view: "menu",                // "menu" | "glasses"  (v toggles)
+      sortMode: 0,                 // index into SORTS
+      bubbles: true,
+      warpOffset: 0,               // minutes the banner sky runs ahead of the real clock
+      warpAnim: null,              // {start, from, to} while a ``` warp is playing
+      warpPath: [],
+      shots: [],                   // recent backtick timestamps (3 within SHOTS_WINDOW = one warp)
+      toast: null, toastAt: 0,     // transient status line (r, b, s, …)
     };
+    const SORTS = ["config", "most free", "name"];
+    const SHOTS_WINDOW = 1.2, WARP_SECONDS = 4.0;
+    const nowSec = () => Date.now() / 1000;
+    function toast(msg) { S.toast = msg; S.toastAt = performance.now(); }
     const key = (h, i) => `${h}:${i}`;
     function stateOf(host, g) {
       if (isFree(g)) return "free";
@@ -592,7 +717,18 @@
         S.history.set(k, arr);
       }
     }
-    const hosts = () => (S.snap?.hosts || []).filter((h) => !S.filterFree || h.gpus.some(isFree));
+    function hosts() {
+      let hs = (S.snap?.hosts || []).slice();
+      if (S.filterFree) hs = hs.filter((h) => h.gpus.some(isFree));
+      if (S.filterMine) hs = hs.filter((h) => h.gpus.some((g) => g.procs.some((p) => isMe(p.user))));
+      const mode = SORTS[S.sortMode];
+      const byName = (a, b) => a.name.toLowerCase() < b.name.toLowerCase() ? -1 : a.name.toLowerCase() > b.name.toLowerCase() ? 1 : 0;
+      if (mode === "name") hs.sort(byName);
+      else if (mode === "most free") hs.sort((a, b) => (b.gpus.filter(isFree).length - a.gpus.filter(isFree).length) || byName(a, b));
+      return hs;
+    }
+    function ensureSel() { const flat = flatGPUs(); if (!flat.length) { S.sel = null; return; } if (!S.sel || !flat.some((s) => key(...s) === key(...S.sel))) S.sel = flat[0]; }
+    function toggleMine() { if (!ME) { toast("set ?me=<user> (or localStorage hh-me) to use ‘mine’"); return; } S.filterMine = !S.filterMine; ensureSel(); }
     const isDown = (h) => h.status !== "ok";
     function flatGPUs() { const out = []; for (const h of hosts()) for (const g of h.gpus) out.push([h.name, g.index]); return out; }
     function findGPU(sel) { if (!sel) return [null, null]; const h = (S.snap?.hosts || []).find((x) => x.name === sel[0]); return [h, h?.gpus.find((g) => g.index === sel[1])]; }
@@ -657,6 +793,91 @@
       return `<div class="${cls}" data-host="${esc(h.name)}">${title}${body || "&nbsp;"}${sub}</div>`;
     }
 
+    // ─── view: glasses (port of render.glass / glasses_card) ────────────────────
+    const GLASS_FILL = 3;
+    const center = (s, w) => { s = String(s); if (s.length >= w) return s.slice(0, w); const t = w - s.length, l = Math.floor(t / 2); return " ".repeat(l) + s + " ".repeat(t - l); };
+    function bubbleRows(host, g) {
+      const util = g.util || 0; if (util < 3) return {};
+      const seed = crc32(`${host}:${g.index}`), active = Math.max(1, Math.ceil(util / 25));
+      const cols = [0, 1, 2, 3].sort((a, b) => ((seed >>> (a * 3)) & 7) - ((seed >>> (b * 3)) & 7)).slice(0, active);
+      const period = GLASS_FILL + 2, speed = util >= 66 ? 1 : util >= 33 ? 2 : 3, tick = S.bubbles ? Math.floor(S.frame / speed) : 0;
+      const out = {};
+      for (const c of cols) { const phase = (seed >>> (c * 5 + 3)) % period, row = ((tick + phase) % period + period) % period; if (row <= GLASS_FILL) out[`${row}:${c}`] = (row + c) % 2 ? "°" : "∘"; }
+      return out;
+    }
+    function glassHTML(host, g) {
+      const st = stateOf(host, g), dim = dimmed(g), color = dim ? FAINT : userColor(owner(g)), k0 = key(host, g.index);
+      const selected = S.sel && key(...S.sel) === k0, picked = S.picks.has(k0), ecls = selected ? `class="b white"` : `class="dim"`;
+      let levels = (g.mem_total <= 0 || st === "free") ? 0 : Math.round(g.mem_used / g.mem_total * GLASS_FILL * 8);
+      if (st !== "free" && g.mem_used > 0) levels = Math.max(1, levels);
+      const bubbles = (st === "busy" && !dim) ? bubbleRows(host, g) : {}, partial = " ▁▂▃▄▅▆▇";
+      const sp = (ch, s) => `<span${s ? ` style="${s}"` : ""}>${ch}</span>`, lines = [];
+      let top = sp(" "); for (let c = 0; c < 4; c++) top += sp(bubbles[`${GLASS_FILL}:${c}`] || " ", `color:${color}`); top += sp(" ") + sp(" ");
+      lines.push(top);
+      for (let row = GLASS_FILL - 1; row >= 0; row--) {
+        const k = Math.max(0, Math.min(8, levels - row * 8)); let line = `<span ${ecls}>│</span>`;
+        for (let c = 0; c < 4; c++) {
+          if (k === 0) line += sp(" ");
+          else if (st === "nursing") line += sp(k === 8 ? "▒" : partial[k], `color:${color}`);
+          else if (k === 8) { const b = bubbles[`${row}:${c}`]; line += b ? sp(b, `color:${BG};background:${color};font-weight:700`) : sp(" ", `background:${color}`); }
+          else line += sp(partial[k], `color:${color}`);
+        }
+        lines.push(line + `<span ${ecls}>│</span>` + sp(" "));
+      }
+      const idx = String(g.index); let base = `<span ${ecls}>╰─</span>`;
+      if (picked) base += sp(idx, `color:#000;background:${LIME};font-weight:700`);
+      else if (selected) base += sp(idx, `color:#000;background:#fff;font-weight:700`);
+      else base += sp(idx, `color:${DIM}`);
+      lines.push(base + `<span ${ecls}>${"─".repeat(Math.max(0, 3 - idx.length))}╯</span>` + sp(" "));
+      const o = owner(g);
+      lines.push(sp(center(o ? ownerLabel(g, 6) : "free", 6), o ? `color:${color};font-weight:700` : `color:${dim ? FAINT : LIME};font-style:italic`) + sp(" "));
+      lines.push(sp(center(g.util == null ? "—" : g.util + "%", 6), `color:${o && !dim ? "#fff" : FAINT}`) + sp(" "));
+      lines.push(sp(center(Math.round(g.mem_used / 1024) + "G", 6), `color:${o ? DIM : FAINT}`) + sp(" "));
+      return lines;
+    }
+    function glassesCard(h) {
+      const selected = S.sel && S.sel[0] === h.name;
+      const cls = ["box", "card", "glasses", selected ? "selected" : "", isDown(h) ? "isdown" : ""].join(" ");
+      const title = `<span class="ttl"><b class="white">${esc(h.emoji)} ${esc(h.name)}</b> ${chip(h)}</span>`;
+      const sub = h.gpus.length ? `<span class="sub dim">${esc(modelSummary(h.gpus))}</span>` : "";
+      let body = "";
+      if (h.gpus.length) {
+        body = `<div class="shelf">` + h.gpus.map((g) =>
+          `<div class="glasscol" data-k="${esc(key(h.name, g.index))}">${glassHTML(h.name, g).map((l) => `<div>${l}</div>`).join("")}</div>`).join("") + `</div>`;
+      }
+      if (isDown(h)) body += `<div class="red">✖ ${esc(h.message || h.status)}</div>${h.gpus.length ? "" : `<div class="dim">retrying soon</div>`}`;
+      return `<div class="${cls}" data-host="${esc(h.name)}">${title}${body || "&nbsp;"}${sub}</div>`;
+    }
+
+    // ─── picks + clipboard + jumps ──────────────────────────────────────────────
+    function togglePick() {
+      if (!S.sel) return; const k0 = key(...S.sel), [h, g] = findGPU(S.sel); if (!g) return;
+      if (S.picks.has(k0)) S.picks.delete(k0); else S.picks.add(k0);
+    }
+    function pickTargets() {
+      if (S.picks.size) {
+        const hosts = [...new Set([...S.picks].map((k) => k.slice(0, k.lastIndexOf(":"))))].sort();
+        const host = (S.sel && hosts.includes(S.sel[0])) ? S.sel[0] : hosts[0];
+        const ids = [...S.picks].filter((k) => k.slice(0, k.lastIndexOf(":")) === host).map((k) => +k.split(":").pop()).sort((a, b) => a - b);
+        return [host, ids];
+      }
+      if (S.sel) return [S.sel[0], [S.sel[1]]];
+      return [null, []];
+    }
+    async function copyText(text) { try { await navigator.clipboard.writeText(text); toast("🍸 copied · " + text); } catch { toast("copy failed — select & copy: " + text); } render(); }
+    function yank() { const [h, ids] = pickTargets(); if (h) copyText(`CUDA_VISIBLE_DEVICES=${ids.join(",")}`); }
+    function yankSsh() { const [h, ids] = pickTargets(); if (h) copyText(`ssh -t ${h} 'export CUDA_VISIBLE_DEVICES=${ids.join(",")}; exec "$SHELL" -l'`); }
+    function copySsh() { if (S.sel) copyText(`ssh ${S.sel[0]}`); }
+    function jump(step) {
+      const names = [...new Set(flatGPUs().map((s) => s[0]))]; if (!names.length) return;
+      const cur = S.sel ? names.indexOf(S.sel[0]) : -step, next = ((cur + step) % names.length + names.length) % names.length;
+      const first = flatGPUs().find((s) => s[0] === names[next]); if (first) S.sel = first;
+    }
+    function jumpEnd(last) {
+      const names = [...new Set(flatGPUs().map((s) => s[0]))]; if (!names.length) return;
+      const target = last ? names[names.length - 1] : names[0], first = flatGPUs().find((s) => s[0] === target); if (first) S.sel = first;
+    }
+
     function lexGreater(a, b) { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; }
     function bestGPU() {
       let best = null;
@@ -671,6 +892,12 @@
       return best ? [best[1], best[2]] : null;
     }
     function pickLine() {
+      if (S.picks.size) {
+        const byHost = {};
+        for (const kk of [...S.picks].sort()) { const h = kk.slice(0, kk.lastIndexOf(":")); (byHost[h] = byHost[h] || []).push(+kk.split(":").pop()); }
+        const parts = Object.entries(byHost).map(([h, ids]) => `${esc(h)}:${ids.sort((a, b) => a - b).join(",")}`).join("  ");
+        return `<b class="lime">✓ picked </b><b class="white">${parts}</b>   <b class="pink">y</b><span class="dim"> copy CUDA_VISIBLE_DEVICES</span>  <b class="pink">Y</b><span class="dim"> copy ssh+env</span>  <b class="pink">esc</b><span class="dim"> clear</span>`;
+      }
       if (!S.snap) return `<span class="dim it">🍹 the bartender is taking orders…</span>`;
       const b = bestGPU();
       if (!b) return `<span class="dim it">🍹 nothing free right now: every GPU is poured</span>`;
@@ -698,18 +925,18 @@
       const stale = S.snap && age > Math.max(3 * Math.max(interval, CONFIG.pollSeconds), 45);
       const users = userStats();
       const shown = users.slice(0, 6);
-      const legend = shown.map((u) => `<span style="color:${userColor(u.user)}${S.highlight && S.highlight !== u.user ? ";opacity:.4" : ""}">●</span> <span>${esc(u.user)}</span> <span class="dim">${u.gpus}</span>`).join("") +
+      const legend = shown.map((u) => `<span style="color:${userColor(u.user)}${S.highlight && S.highlight !== u.user ? ";opacity:.4" : ""}">●</span> <span>${esc(u.user)}${isMe(u.user) ? "★" : ""}</span> <span class="dim">${u.gpus}</span>`).join("") +
         (users.length > shown.length ? `<span class="dim">+${users.length - shown.length} more · <b class="pink">u</b></span>` : "");
-      const flags = [S.filterFree ? "free only" : "", S.highlight ? `◉ ${esc(S.highlight)}` : ""].filter(Boolean);
+      const flags = [S.filterFree ? "free only" : "", S.filterMine ? "mine" : "", S.highlight ? `◉ ${esc(S.highlight)}` : "", SORTS[S.sortMode] !== "config" ? `sort: ${esc(SORTS[S.sortMode])}` : ""].filter(Boolean);
       const tag = taglineHTML();
       return `<div class="box double top" style="border-color:${theme.flank[1]}">
     <span class="ttl"><b class="pink">🍸 happy hour</b> <span class="dim">· GPUs across the lab</span></span>
-    <canvas class="banner" id="bnr" width="${W + 8}" height="${H}" style="width:${W + 8}ch;height:${H / 2}em"></canvas>
+    <canvas class="banner" id="bnr" width="${W + 8}" height="${H}" style="width:${W + 8}ch;aspect-ratio:${W + 8}/${H}"></canvas>
     <div class="stats">
       <div><b class="lime">${free} free</b><span class="dim"> of ${all.length} GPUs · ${(S.snap?.hosts || []).length} machines</span></div>
       <div class="dim">${S.snap ? `updated ${fmtAge(age)} ago` : DEMO ? "demo data" : "connecting…"}
         ${stale ? ` <span class="chip stale">stale: is the collector running?</span>` : ""}
-        ${S.error ? ` <span class="red">· ${esc(S.error)}</span>` : ""}${DEMO ? ` <span class="violet">· demo</span>` : ""}</div>
+        ${S.error ? ` <span class="red">· ${esc(S.error)}</span>` : ""}${DEMO ? ` <span class="violet">· demo</span>` : ""}${warpHTML()}</div>
       <div class="legend">${legend || `<span class="dim">nobody's drinking</span>`}</div>
       ${flags.length ? `<div class="dim">${flags.join(" · ")} · <b class="pink">esc</b> clears</div>` : ""}
     </div>
@@ -736,8 +963,23 @@
       return esc(chars.slice(covered).join(""));
     }
 
+    function warpHTML() {
+      const warped = ((S.warpOffset % 1440) + 1440) % 1440;
+      if (S.warpAnim) return ` <b class="amber">⏩ fast-forwarding…</b>`;
+      if (!warped) return "";
+      const sm = skyMinute(), hh = String(Math.floor(sm / 60)).padStart(2, "0"), mm = String(Math.floor(sm % 60)).padStart(2, "0");
+      return ` <span class="amber">⏩ ${hh}:${mm}</span>`;
+    }
+
+    function toastHTML() {
+      if (!S.toast) return "";
+      if ((performance.now() - S.toastAt) / 1000 > 2.6) { S.toast = null; return ""; }
+      return `<div id="toast">${esc(S.toast)}</div>`;
+    }
+
     function keyBar() {
-      const k = [["←↑↓→", "move"], ["⏎", "the tab"], ["o", "bartender's pick"], ["f", "free only"], ["u", "bar tab"], ["?", "help"], ["esc", "clear"]];
+      const k = [["←↑↓→", "move"], ["⏎", "the tab"], ["␣", "pick"], ["o", "go"], ["f", "free"], ["m", "mine"],
+        ["u", "bar tab"], ["v", "view"], ["`", "warp"], ["?", "more"]];
       return `<div class="keys">${k.map(([a, b]) => `<span><kbd>${a}</kbd> ${b}</span>`).join("")}</div>`;
     }
 
@@ -762,7 +1004,12 @@
       } else procs = `<div class="lime it" style="margin-top:var(--cell)">no processes, it's all yours</div>`;
       return `<span class="ttl"><b class="pink">🧾 ${esc(h.emoji)} ${esc(h.name)} · GPU ${g.index}</b></span>
     <div class="tbl" style="grid-template-columns:7ch 1fr">${rows.map(([a, b]) => `<span class="dim">${a}</span><span>${b}</span>`).join("")}</div>
-    ${procs}<div class="dim" style="margin-top:var(--cell);text-align:center">←→ prev/next GPU · esc close</div>`;
+    ${procs}<div class="dim" style="margin-top:var(--cell);text-align:center">←→ prev/next · <b class="pink">␣</b> pick · <b class="pink">y</b> yank · <b class="pink">c</b> copy ssh · esc close</div>`;
+    }
+    function findModal() {
+      return `<span class="ttl"><b class="pink">🔎 highlight a user</b></span>
+    <form id="findForm"><span class="pink">user ▸ </span><input id="findInput" value="${esc(S.highlight || "")}" placeholder="name (empty = everyone)" autocomplete="off"></form>
+    <div class="dim" style="margin-top:var(--cell)">⏎ highlight · esc close</div>`;
     }
     function barTab() {
       const users = userStats();
@@ -775,18 +1022,27 @@
     </div><div class="dim" style="margin-top:var(--cell);text-align:center">↑↓ choose · ⏎ highlight user${S.highlight ? " · c clear" : ""} · esc close</div>`;
     }
     function help() {
-      const k = [["←↑↓→", "move between GPUs (or click)"], ["⏎", "the tab: everything about the selected GPU"], ["o", "jump to the bartender's pick"], ["f", "only machines with a free GPU"], ["u", "bar tab: who's using what (⏎ highlights a user)"], ["esc", "close / clear filters"], ["?", "this menu"]];
+      const k = [
+        ["←↑↓→ / hjkl", "move between GPUs (or click)"], ["tab / ⇧tab", "next / previous server"],
+        ["g / G", "first / last server"], ["⏎", "the tab: everything about the selected GPU"],
+        ["␣", "pick a GPU (toggle)"], ["o", "jump to the bartender's pick"],
+        ["y", "copy CUDA_VISIBLE_DEVICES=…"], ["Y", "copy ssh -t host + env"], ["c", "copy ssh command"],
+        ["f", "only machines with a free GPU"], ["m", "only machines on my tab"],
+        ["u", "bar tab: who's using what"], ["/", "highlight a user"], ["s", "cycle sort"],
+        ["v", "glasses ⇄ menu view"], ["b", "bubbles on / off"], ["r", "pour a fresh round"],
+        ["```", "fast-forward to the next time of day"], ["esc", "close / clear"], ["?", "this menu"],
+      ];
       return `<span class="ttl"><b class="pink">🍸 drinks menu</b></span>
-    <div class="tbl" style="grid-template-columns:5ch 1fr">${k.map(([a, b]) => `<b class="pink">${a}</b><span>${b}</span>`).join("")}</div>
+    <div class="tbl" style="grid-template-columns:14ch 1fr">${k.map(([a, b]) => `<b class="pink">${a}</b><span>${b}</span>`).join("")}</div>
     <div class="dim" style="margin-top:var(--cell)">Chips: <span class="chip free">3 free</span> <span class="chip last">last call · 1 free</span> <span class="chip full">full house</span> <span class="chip down">86'd</span>
-    <br>Badges: ×N = that user's processes on one GPU · +N = more users share it.<br>Glass ▒ = nursing (holding VRAM at ~0% util). Snapshot from one collector, refreshed every few seconds.</div>`;
+    <br>Badges: ×N = that user's processes on one GPU · +N = more users share it.<br>Glass ▒ = nursing (holding VRAM at ~0% util). Snapshot from one collector, refreshed every few seconds.${ME ? "" : "<br>Tip: open with <b class='pink'>?me=yourname</b> for ★ you, your colour and the ‘mine’ filter."}</div>`;
     }
 
     // ─── render ─────────────────────────────────────────────────────────────────
     function render() {
       const app = document.getElementById("app");
       if (!S.snap && S.needKey) return renderGate(app);
-      const now = new Date(), minute = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+      const minute = skyMinute();
       const [rise, set] = sunTimes(S.snap?.location);
       let [theme, phase] = themeAt(minute, rise, set);
       if (phase === "night" && minute < rise) phase = "late";
@@ -794,15 +1050,26 @@
       const hs = hosts();
       app.innerHTML = header(theme, phase) +
         `<div class="pick">${pickLine()}</div>` +
-        `<div class="board">${hs.length ? hs.map(card).join("") : `<div class="dim" style="padding:var(--cell) 0">${S.snap ? "nothing on the menu (filters hiding every host? press esc)" : "🍹 the bartender is taking orders…"}</div>`}</div>` +
-        keyBar();
+        `<div class="board${S.view === "glasses" ? " glassesboard" : ""}">${hs.length ? hs.map(S.view === "glasses" ? glassesCard : card).join("") : `<div class="dim" style="padding:var(--cell) 0">${S.snap ? "nothing on the menu (filters hiding every host? press esc)" : "🍹 the bartender is taking orders…"}</div>`}</div>` +
+        keyBar() + toastHTML();
       const bnr = document.getElementById("bnr");
       if (bnr) drawBanner(bnr, theme, S.frame);
       const ov = document.getElementById("overlay"), modal = document.getElementById("modal");
       if (S.overlay) {
         ov.classList.add("on");
-        modal.className = "modal box double" + (S.overlay === "help" ? "" : " pinkb");
-        modal.innerHTML = S.overlay === "receipt" ? receipt() : S.overlay === "tab" ? barTab() : help();
+        if (S.overlay === "find") {
+          if (!modal.querySelector("#findInput")) {        // build once; don't clobber what's typed
+            modal.className = "modal box double pinkb";
+            modal.innerHTML = findModal();
+            const fi = modal.querySelector("#findInput");
+            modal.querySelector("#findForm").onsubmit = (e) => { e.preventDefault(); S.highlight = fi.value.trim() || null; S.overlay = null; render(); };
+            fi.onkeydown = (e) => { if (e.key === "Escape") { S.overlay = null; render(); } };
+            fi.focus();
+          }
+        } else {
+          modal.className = "modal box double" + (S.overlay === "help" ? "" : " pinkb");
+          modal.innerHTML = S.overlay === "receipt" ? receipt() : S.overlay === "tab" ? barTab() : help();
+        }
       } else ov.classList.remove("on");
     }
     function renderGate(app) {
@@ -857,27 +1124,46 @@
       } else if (S.overlay === "receipt") {
         if (k === "ArrowRight" || k === "ArrowDown") move(0, 1);
         else if (k === "ArrowLeft" || k === "ArrowUp") move(0, -1);
-        else if (k === "Escape" || k === "Enter") S.overlay = null;
+        else if (k === "Escape" || k === "Enter" || k === "q") S.overlay = null;
+        else if (k === " " || k === "Spacebar") togglePick();
+        else if (k === "y") yank();
+        else if (k === "Y") yankSsh();
+        else if (k === "c") copySsh();
         else handled = false;
-      } else if (S.overlay === "help") { if (k === "Escape" || k === "?") S.overlay = null; else handled = false; }
+      } else if (S.overlay === "help") { if (k === "Escape" || k === "?" || k === "q") S.overlay = null; else handled = false; }
+      else if (S.overlay === "find") { handled = false; }   // the find input handles its own keys
       else if (k === "ArrowDown" || k === "j") move(0, 1);
       else if (k === "ArrowUp" || k === "k") move(0, -1);
       else if (k === "ArrowRight" || k === "l") move(1, 0);
       else if (k === "ArrowLeft" || k === "h") move(-1, 0);
+      else if (k === "Tab") jump(e.shiftKey ? -1 : 1);
+      else if (k === "g" || k === "Home") jumpEnd(0);
+      else if (k === "G" || k === "End") jumpEnd(1);
       else if (k === "Enter") { if (!S.sel) move(0, 0); if (S.sel) S.overlay = "receipt"; }
+      else if (k === " " || k === "Spacebar") togglePick();
       else if (k === "o") { const b = bestGPU(); if (b) S.sel = [b[0].name, b[1].index]; }
-      else if (k === "f") S.filterFree = !S.filterFree;
+      else if (k === "y") yank();
+      else if (k === "Y") yankSsh();
+      else if (k === "c") copySsh();
+      else if (k === "f") { S.filterFree = !S.filterFree; ensureSel(); }
+      else if (k === "m") toggleMine();
+      else if (k === "s") { S.sortMode = (S.sortMode + 1) % SORTS.length; toast("sort: " + SORTS[S.sortMode]); ensureSel(); }
+      else if (k === "v") { S.view = S.view === "glasses" ? "menu" : "glasses"; }
+      else if (k === "b") { S.bubbles = !S.bubbles; toast("bubbles " + (S.bubbles ? "on" : "off")); }
+      else if (k === "r") { toast("pouring a fresh round 🍸"); poll(); }
       else if (k === "u") { const users = userStats(); S.barCursor = Math.max(0, users.findIndex((u) => u.user === S.highlight)); S.overlay = "tab"; }
+      else if (k === "/") S.overlay = "find";
       else if (k === "?") S.overlay = "help";
-      else if (k === "Escape") { if (S.sel || S.filterFree || S.highlight) { S.sel = null; S.filterFree = false; S.highlight = null; } }
+      else if (k === "`" || e.code === "Backquote") shot();
+      else if (k === "Escape") { if (S.picks.size || S.sel || S.filterFree || S.filterMine || S.highlight) { S.picks.clear(); S.sel = null; S.filterFree = S.filterMine = false; S.highlight = null; } }
       else handled = false;
       if (handled) { e.preventDefault(); render(); }
     });
     document.addEventListener("click", (e) => {
-      const row = e.target.closest(".row");
+      const cell = e.target.closest(".row, .glasscol");   // a menu row or a glass
       const u = e.target.closest("[data-u]");
       if (u) { const name = u.dataset.u; S.highlight = S.highlight === name ? null : name; render(); return; }
-      if (row) { const [h, i] = [row.dataset.k.slice(0, row.dataset.k.lastIndexOf(":")), +row.dataset.k.split(":").pop()]; const same = S.sel && key(...S.sel) === row.dataset.k; S.sel = [h, i]; if (same) S.overlay = "receipt"; render(); return; }
+      if (cell) { const dk = cell.dataset.k; const [h, i] = [dk.slice(0, dk.lastIndexOf(":")), +dk.split(":").pop()]; const same = S.sel && key(...S.sel) === dk; S.sel = [h, i]; if (same) S.overlay = "receipt"; render(); return; }
       if (e.target.id === "overlay") { S.overlay = null; render(); }
     });
 
