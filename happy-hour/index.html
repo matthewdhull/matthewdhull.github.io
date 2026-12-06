@@ -180,18 +180,13 @@
       padding-bottom: calc(var(--cell)*.75);
     }
 
+    /* banner is painted as a tiny pixel grid on a canvas, then scaled up with
+       nearest-neighbour — no half-block glyphs, so no vertical seams. */
     .banner {
-      white-space: pre;
-      line-height: 1;
+      display: block;
       font-size: 14px;
-      letter-spacing: 0;
-    }
-
-    .banner span {
-      display: inline-block;
-      width: 1ch;
-      height: 1em;
-      text-align: center;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
     }
 
     .stats {
@@ -364,11 +359,30 @@
       color: var(--red);
       min-height: var(--cell);
     }
+
+    /* shown only when the page doesn't have keyboard focus (e.g. opened from a
+       link, or embedded) so the key shortcuts would otherwise appear dead */
+    #focushint {
+      position: fixed;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      display: none;
+      z-index: 20;
+      padding: 3px 12px;
+      border: 1px solid var(--faint);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--dim);
+      font-size: 12px;
+      cursor: pointer;
+    }
   </style>
 </head>
 
 <body>
   <div class="term" id="app"></div>
+  <div id="focushint">🍸 click to use the keyboard</div>
   <div class="overlay" id="overlay">
     <div class="modal box" id="modal"></div>
   </div>
@@ -468,7 +482,7 @@
       return [blend(NIGHT, NIGHT, 0), "night"];
     }
     const SHAPES = { sun: [".##.", "####", "####", ".##."], setting: ["..####..", ".######.", "########", "########"], moon: [".##.", "##..", "##..", ".##."], cloud: [".##..", "#####"] };
-    function paintBanner(th, frame) {
+    function drawBanner(canvas, th, frame) {
       const sky = Array.from({ length: H }, () => Array(W).fill(null));
       if (th.band) for (let x = 0; x < W; x++) { const c = grad(th.band, x / (W - 1)); for (let y = 0; y < H; y++) sky[y][x] = lerp(c, "#000000", .05 * y); }
       const px = sky.map((r) => r.slice());
@@ -492,25 +506,27 @@
         const h = crc32(`${x}:${r}`);
         if ((h % 1000) / 1000 < .22 * th.stars) {
           const tw = (Math.floor(frame / 3) + h) % 7;
-          stars.set(`${r}:${x}`, [tw === 0 ? "✦" : (tw === 1 || tw === 4 ? "⋆" : "·"), lerp(sky[2 * r][x] || BG, ["#fff6d5", "#c9c3ff", "#8d8bc0"][h % 3], Math.min(1, th.stars * 1.3))]);
+          stars.set(`${r}:${x}`, [tw === 0 ? 1 : (tw === 1 || tw === 4 ? .7 : .4), lerp(sky[2 * r][x] || BG, ["#fff6d5", "#c9c3ff", "#8d8bc0"][h % 3], Math.min(1, th.stars * 1.3))]);
         }
       }
-      const cell = (ch, fg, bg) => `<span style="color:${fg || "inherit"}${bg ? `;background:${bg}` : ""}">${ch}</span>`;
-      const rows = [];
-      for (let r = 0; r < H / 2; r++) {
-        let out = [..."▓▒░ "].map((c) => cell(c, th.flank[0])).join("");
+      // ─── paint the pixel grid onto the canvas (1 device-independent px per cell,
+      // scaled up by CSS with nearest-neighbour; no glyphs → no seams) ───────────
+      const WF = W + 8;                       // 4 flank columns on each side
+      if (canvas.width !== WF) canvas.width = WF;
+      if (canvas.height !== H) canvas.height = H;
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, WF, H);
+      const put = (x, y, c, a) => { if (!c) return; ctx.fillStyle = a == null ? c : `rgba(${hex(c).join(",")},${a})`; ctx.fillRect(x, y, 1, 1); };
+      const lA = [.85, .55, .28, 0], rA = [0, .28, .55, .85];   // ▓▒░␠ fade, as alpha
+      for (let y = 0; y < H; y++) {
+        for (let i = 0; i < 4; i++) { put(i, y, th.flank[0], lA[i]); put(4 + W + i, y, th.flank[1], rA[i]); }
+        const r = Math.floor(y / 2);
         for (let x = 0; x < W; x++) {
-          const top = px[2 * r][x], bot = px[2 * r + 1][x], s = stars.get(`${r}:${x}`);
-          if (s) out += cell(s[0], s[1], top || BG);
-          else if (top && bot) out += cell("▀", top, bot);
-          else if (top) out += cell("▀", top);
-          else if (bot) out += cell("▄", bot);
-          else out += cell(" ");
+          const s = stars.get(`${r}:${x}`);
+          if (s && y === 2 * r) put(4 + x, y, s[1], s[0]);
+          else put(4 + x, y, px[y][x]);
         }
-        out += [..." ░▒▓"].map((c) => cell(c, th.flank[1])).join("");
-        rows.push(out);
       }
-      return rows.join("\n");
     }
 
     // ─── sayings (a few from happy_hour/sayings.py) ─────────────────────────────
@@ -688,7 +704,7 @@
       const tag = taglineHTML();
       return `<div class="box double top" style="border-color:${theme.flank[1]}">
     <span class="ttl"><b class="pink">🍸 happy hour</b> <span class="dim">· GPUs across the lab</span></span>
-    <div class="banner">${paintBanner(theme, S.frame)}</div>
+    <canvas class="banner" id="bnr" width="${W + 8}" height="${H}" style="width:${W + 8}ch;height:${H / 2}em"></canvas>
     <div class="stats">
       <div><b class="lime">${free} free</b><span class="dim"> of ${all.length} GPUs · ${(S.snap?.hosts || []).length} machines</span></div>
       <div class="dim">${S.snap ? `updated ${fmtAge(age)} ago` : DEMO ? "demo data" : "connecting…"}
@@ -780,6 +796,8 @@
         `<div class="pick">${pickLine()}</div>` +
         `<div class="board">${hs.length ? hs.map(card).join("") : `<div class="dim" style="padding:var(--cell) 0">${S.snap ? "nothing on the menu (filters hiding every host? press esc)" : "🍹 the bartender is taking orders…"}</div>`}</div>` +
         keyBar();
+      const bnr = document.getElementById("bnr");
+      if (bnr) drawBanner(bnr, theme, S.frame);
       const ov = document.getElementById("overlay"), modal = document.getElementById("modal");
       if (S.overlay) {
         ov.classList.add("on");
@@ -825,7 +843,7 @@
       if (dx) { const names = [...new Set(flat.map((s) => s[0]))]; const hi = (names.indexOf(flat[i][0]) + dx + names.length) % names.length; i = flat.findIndex((s) => s[0] === names[hi]); }
       S.sel = flat[i];
     }
-    document.addEventListener("keydown", (e) => {
+    window.addEventListener("keydown", (e) => {
       if (e.target.tagName === "INPUT" || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key; let handled = true;
       if (S.overlay === "tab") {
@@ -894,6 +912,19 @@
         ],
       };
     }
+
+    // ─── focus: keys only reach a document that has keyboard focus. When the page
+    // is opened from a link or embedded it can load unfocused, making every
+    // shortcut look dead — surface a click-to-focus hint until it's focused. ──────
+    function updateFocusHint() {
+      const el = document.getElementById("focushint");
+      if (el) el.style.display = document.hasFocus() ? "none" : "block";
+    }
+    window.addEventListener("focus", updateFocusHint);
+    window.addEventListener("blur", updateFocusHint);
+    document.getElementById("focushint").addEventListener("click", () => { window.focus(); updateFocusHint(); });
+    window.addEventListener("load", () => { try { window.focus(); } catch { } updateFocusHint(); });
+    updateFocusHint();
 
     // ─── go ─────────────────────────────────────────────────────────────────────
     poll(); schedule();
